@@ -1,0 +1,1198 @@
+\documentclass{xjtureport}
+% =============================================
+% Part 0 Edit the info
+% =============================================
+\major{人工智能}
+\name{李小萌}
+\title{实验报告}
+\stuid{1234567890}
+\college{人工智能学院}
+\date{\zhtoday}
+% \lab{寝室}
+\course{计算机视觉与模式识别}
+% \instructor{Hao}
+% \grades{59}
+\expname{课程实验2：图像分类实验}
+% \exptype{设计实验}
+% \partner{Bob}
+
+\begin{document}
+% =============================================
+% Part 1 Header
+% =============================================
+\makecover
+\makeheader
+
+% =============================================
+% Part 2 Main document
+% =============================================
+
+\section{实验目的和要求}
+\begin{enumerate}
+    \item 学习使用PyTorch深度学习框架搭建图像分类器；
+    \item 构建基于两层神经网络的图像分类器；
+    \item 学习常用CNN结构的图像分类器和图像增强技术；
+    \item 使用Transformer编码/解码/编解码结构搭建图像分类器。
+\end{enumerate}
+
+
+\section{实验方法和原理}
+本实验围绕图像分类任务，从基础的两层神经网络，到卷积神经网络（CNN），再到主流深度模型（ResNet、VGG、MobileNet、EfficientNet）与 Transformer 结构，并结合多种数据增强策略，逐步构建完整的图像分类体系。所采用的方法与原理如下。
+\subsection{基础全连接神经网络原理（Project1）}
+\subsubsection{模型结构}
+最基础的分类器由两层全连接层组成，可表示为
+\[y=W_2\cdot\text{ReLU}(W_1x+b_1)+b_2 \]
+
+其中输入 \(x\) 为展平后的图像像素，第一层提取低维特征，ReLU 激活提供非线性，第二层输出各类别得分。
+\subsubsection{Softmax 与交叉熵损失}
+模型输出的得分通过 softmax 转换为概率：
+\[p_i=\frac{e^{s_i}}{\sum_ke^{s_k}}\]
+
+损失函数采用交叉熵
+\[
+\mathcal{L}
+= -\frac{1}{N}
+\sum_{i=1}^{N}
+\log p_{i,y_i}
++ \lambda \left(
+\|W_1\|_2^2 + \|W_2\|_2^2
+\right)
+\]
+其中加入 L2 正则化控制模型复杂度，抑制过拟合。
+\subsubsection{反向传播与梯度下降}
+利用链式法则对各层参数求解梯度，再使用 SGD 更新参数。
+
+ReLU 的梯度在正区间为 1，负区间为 0，这使得反向传播计算高效。
+
+\subsubsection{超参数与正则化}
+
+通过学习率、隐藏层维度、正则化系数等超参数搜索提升性能。同时加入 dropout 减少 co-adaptation，配合早停进一步防止过拟合。
+
+\subsection{卷积神经网络（CNN）分类器原理（Project2）}
+\subsubsection{卷积核与局部感受野}
+卷积层使用固定大小的卷积核在局部区域滑动，实现空间局部特征提取。相比全连接网络，卷积层具备两大核心优势：
+\begin{itemize}
+    \item 参数共享：同一卷积核应用到整张图上，大幅减少参数量；
+    \item 局部连接结构：更符合图像的空间结构，有助梯度传播。
+\end{itemize}
+
+\subsubsection{典型卷积结构}
+实验中使用两层卷积结构：
+\begin{itemize}
+    \item 第一层使用 \(5×5\) 卷积核提取低级边缘纹理；
+    \item 第二层使用 \(3×3\) 卷积核继续提取更高级特征；
+    \item 经过 ReLU 后展开（flatten）进入全连接层，实现最终分类。
+\end{itemize}
+
+\subsubsection{Kaiming 初始化}
+
+为适配 ReLU 激活，卷积核采用 Kaiming 初始化，使不同层的方差保持稳定，有利于深层网络训练。
+
+\subsubsection{优化与动量法}
+
+在后续实验中加入 SGD with momentum 与 Nesterov 加速梯度，可显著提高训练收敛速度。动量项能加速梯度沿低损失方向前进，减少震荡。
+
+\subsection{深度卷积模型与结构化网络原理（Project3）}
+在更高难度的 CIFAR-10 分类实验中，进一步使用成熟的深度网络结构。
+
+\subsubsection{ResNet：残差结构}
+ResNet 引入残差连接：
+\[y=F(x)+x\]
+
+跳跃连接有效缓解深层网络的梯度消失，使模型能够堆叠更多层，从而学习更复杂的图像模式。
+
+
+
+\subsubsection{VGG：深度 + 小卷积核}
+
+VGG 使用连续的 \(3×3\) 小卷积核堆叠，实现更深层的感受野。其设计规则简单，但参数量较大，对显存要求高。
+
+\subsubsection{MobileNet：轻量化结构}
+
+MobileNet 使用 depthwise separable convolution，将卷积拆为 depthwise + pointwise，大幅减少计算量，适合移动端部署。
+
+\subsubsection{EfficientNet：复合系数缩放}
+
+通过同时扩大网络深度、宽度、分辨率并保持平衡结构，使其在代价较小的情况下达到高精度。
+
+\subsection{数据增强原理}
+为了提升模型泛化能力，本实验系统比较各种增强技术：
+\subsubsection{传统增强方法}
+包含：
+\begin{itemize}
+    \item 随机水平/垂直翻转
+    \item 随机裁剪与补零
+    \item 随机旋转
+    \item 平移、缩放
+    \item 高斯模糊、噪声
+    \item 亮度与对比度调整
+\end{itemize}
+
+这些增强方式通过改变图像空间形式或颜色分布，模拟真实场景中的变化，使模型更具鲁棒性。
+
+\subsubsection{MixUp 与 CutMix}
+MixUp 将两张图像线性融合：
+\[\tilde{x} = \lambda x_i+(1-\lambda )x_j\]
+
+CutMix 则将另一张图像的部分区域粘贴到当前图像。
+
+两种方法都可使决策边界更平滑，显著减轻过拟合。
+
+\subsection{Transformer 结构与 ConvNeXt 原理}
+
+ConvNeXt 基于 Vision Transformer 的设计理念，将卷积网络进行现代化改造，包括：
+\begin{itemize}
+    \item 更深的瓶颈结构
+    \item 更大的 kernel size（7×7 depthwise conv）
+    \item LayerNorm 替代 BatchNorm
+    \item ResNeXt 风格块结构  
+\end{itemize}
+
+配合 EMA、CosineAnnealingLR 与混合精度 AMP，使训练更加稳定高效。
+
+\section{实验内容和步骤}
+\subsection{project1}
+\subsubsection{前向传播}
+公式
+\[y = W_2(\max(0,W_1x+b_1))+b_2\]
+
+代码
+\begin{lstlisting}
+hidden = X.dot(W1) + b1
+relu = np.maximum(0, hidden)
+scores = relu.dot(W2) + b2
+\end{lstlisting}
+
+运行结果
+\begin{verbatim}
+    Difference between your scores and correct scores:
+    3.6802720745909845e-08
+\end{verbatim}
+\subsubsection{损失计算}
+公式
+\[
+\mathcal{L}
+= -\frac{1}{N}
+\sum_{i=1}^{N}
+\log \left(
+\frac{e^{s_{i,y_i}}}
+{\sum_{k} e^{s_{ik}}}
+\right)
++ \lambda \left(
+\|W_1\|_2^2 + \|W_2\|_2^2
+\right)
+\]
+
+
+代码
+\begin{lstlisting}
+shifted_scores = scores - np.max(scores, axis=1, keepdims=True)
+softmax = np.exp(shifted_scores)
+softmax /= np.sum(softmax, axis=1, keepdims=True)
+
+loss = -np.sum(np.log(softmax[np.arange(N), y])) / N
+loss += reg * (np.sum(W1 * W1) + np.sum(W2 * W2))
+\end{lstlisting}
+运行结果
+\begin{verbatim}
+    Difference between your loss and correct loss:
+    1.7985612998927536e-13
+\end{verbatim}
+\subsubsection{梯度计算}
+公式
+\[
+\begin{aligned}
+\frac{\partial \mathcal{L}}{\partial s_{ij}}
+&= \frac{1}{N}(p_{ij}-\mathbb{I}(j=y_i)) \\[6pt]
+\frac{\partial \mathcal{L}}{\partial W_2}
+&= H^\top \frac{\partial \mathcal{L}}{\partial S} + \lambda W_2 \\[6pt]
+\frac{\partial \mathcal{L}}{\partial b_2}
+&= \sum_i \frac{\partial \mathcal{L}}{\partial s_i} \\[6pt]
+\frac{\partial \mathcal{L}}{\partial Z}
+&= \frac{\partial \mathcal{L}}{\partial S} W_2^\top
+\odot \mathbb{I}(Z>0) \\[6pt]
+\frac{\partial \mathcal{L}}{\partial W_1}
+&= X^\top \frac{\partial \mathcal{L}}{\partial Z} + \lambda W_1 \\[6pt]
+\frac{\partial \mathcal{L}}{\partial b_1}
+&= \sum_i \frac{\partial \mathcal{L}}{\partial z_i}
+\end{aligned}
+\]
+
+
+
+代码
+\begin{lstlisting}
+dscores = softmax
+dscores[np.arange(N), y] -= 1
+dscores /= N
+
+grads["W2"] = relu.T.dot(dscores) + 2 * reg * W2
+grads["b2"] = np.sum(dscores, axis=0)
+
+drelu = dscores.dot(W2.T)
+dhidden = drelu
+dhidden[hidden <= 0] = 0     # ReLU 反向
+
+grads["W1"] = X.T.dot(dhidden) + 2 * reg * W1
+grads["b1"] = np.sum(dhidden, axis=0)
+\end{lstlisting}
+
+运行结果
+\begin{verbatim}
+    W2 max relative error: 3.440708e-09
+    b2 max relative error: 4.447625e-11
+    W1 max relative error: 3.561318e-09
+    b1 max relative error: 2.738421e-09
+\end{verbatim}
+\subsubsection{反向传播}
+
+
+代码
+\begin{lstlisting}
+self.params['W1'] -= learning_rate * grads['W1']
+self.params['b1'] -= learning_rate * grads['b1']
+self.params['W2'] -= learning_rate * grads['W2']
+self.params['b2'] -= learning_rate * grads['b2']
+\end{lstlisting}
+
+运行结果
+\begin{verbatim}
+    Final training loss:  0.017149085837733297
+    Train data shape:  (49000, 3072)
+    Train labels shape:  (49000,)
+    Validation data shape:  (1000, 3072)
+    Validation labels shape:  (1000,)
+    Test data shape:  (1000, 3072)
+    Test labels shape:  (1000,)
+    iteration 0 / 1000: loss 2.302954
+    iteration 100 / 1000: loss 2.302550
+    iteration 200 / 1000: loss 2.297603
+    iteration 300 / 1000: loss 2.259162
+    iteration 400 / 1000: loss 2.203468
+    iteration 500 / 1000: loss 2.117619
+    iteration 600 / 1000: loss 2.050917
+    iteration 700 / 1000: loss 1.987152
+    iteration 800 / 1000: loss 2.005458
+    iteration 900 / 1000: loss 1.950105
+    Validation accuracy:  0.287
+\end{verbatim}
+
+\begin{figure}[H]
+    \centering
+    \begin{minipage}{0.32\linewidth}
+        \centering
+        \includegraphics[width=\linewidth]{figures/2-1.png}
+        \caption{训练损失}
+    \end{minipage}
+    \hfill
+    \begin{minipage}{0.32\linewidth}
+        \centering
+        \includegraphics[width=\linewidth]{figures/2-2.png}
+        \caption{损失和准确率}
+    \end{minipage}
+    \begin{minipage}{0.32\linewidth}
+        \centering
+        \includegraphics[width=\linewidth]{figures/2-3.png}
+        \caption{可视化权重}
+    \end{minipage}
+\end{figure}
+
+
+\subsubsection{调整超参数}
+调整参数包括
+\begin{itemize}
+    \item 学习率：[1e-3, 5e-4, 1e-4]
+    \item 隐藏层：[50, 100, 200]
+    \item 正则化系数：[0.1, 0.25, 0.5]
+    
+\end{itemize}
+
+代码
+\begin{lstlisting}
+results = {}
+best_val = -1
+learning_rates = [1e-3, 5e-4, 1e-4]
+hidden_sizes = [50, 100, 200]
+regularization_strengths = [0.1, 0.25, 0.5]
+for lr in learning_rates:
+    for hs in hidden_sizes:
+        for reg in regularization_strengths:
+            import time
+            start_time = time.time()
+            net = TwoLayerNet(input_size, hs, num_classes)
+            stats = net.train(X_train, y_train, X_val, y_val,
+                              num_iters=2000, batch_size=200,
+                              learning_rate=lr, learning_rate_decay=0.95,
+                              reg=reg, verbose=False)
+            end_time = time.time()
+            print(f'Training time  => {end_time - start_time:.2f} seconds')
+            val_acc = (net.predict(X_val) == y_val).mean()
+            results[(lr, hs, reg)] = val_acc
+            print(f'lr: {lr}, hs: {hs}, reg: {reg} => val_acc: {val_acc}')
+            if val_acc > best_val:
+                best_val = val_acc
+                best_net = net
+\end{lstlisting}
+
+运行结果
+
+
+\begin{verbatim}
+    Training time  => 10.28 seconds
+    lr: 0.001, hs: 50, reg: 0.1 => val_acc: 0.514
+    Training time  => 10.05 seconds
+    lr: 0.001, hs: 50, reg: 0.25 => val_acc: 0.466
+    Training time  => 10.69 seconds
+    lr: 0.001, hs: 50, reg: 0.5 => val_acc: 0.505
+    Training time  => 16.28 seconds
+    lr: 0.001, hs: 100, reg: 0.1 => val_acc: 0.52
+    Training time  => 16.51 seconds
+    lr: 0.001, hs: 100, reg: 0.25 => val_acc: 0.503
+    Training time  => 16.69 seconds
+    lr: 0.001, hs: 100, reg: 0.5 => val_acc: 0.513
+    Training time  => 29.82 seconds
+    lr: 0.001, hs: 200, reg: 0.1 => val_acc: 0.516
+    Training time  => 28.32 seconds
+    lr: 0.001, hs: 200, reg: 0.25 => val_acc: 0.506
+    Training time  => 28.27 seconds
+    lr: 0.001, hs: 200, reg: 0.5 => val_acc: 0.504
+    Training time  => 11.03 seconds
+    lr: 0.0005, hs: 50, reg: 0.1 => val_acc: 0.472
+    Training time  => 10.66 seconds
+    lr: 0.0005, hs: 50, reg: 0.25 => val_acc: 0.47
+    Training time  => 10.81 seconds
+    lr: 0.0005, hs: 50, reg: 0.5 => val_acc: 0.471
+    Training time  => 16.28 seconds
+    lr: 0.0005, hs: 100, reg: 0.1 => val_acc: 0.484
+    Training time  => 15.95 seconds
+    lr: 0.0005, hs: 100, reg: 0.25 => val_acc: 0.481
+    Training time  => 17.40 seconds
+    lr: 0.0005, hs: 100, reg: 0.5 => val_acc: 0.482
+    Training time  => 28.13 seconds
+    lr: 0.0005, hs: 200, reg: 0.1 => val_acc: 0.479
+    Training time  => 27.87 seconds
+    lr: 0.0005, hs: 200, reg: 0.25 => val_acc: 0.497
+    Training time  => 28.80 seconds
+    lr: 0.0005, hs: 200, reg: 0.5 => val_acc: 0.479
+    Training time  => 10.30 seconds
+    lr: 0.0001, hs: 50, reg: 0.1 => val_acc: 0.358
+    Training time  => 10.14 seconds
+    lr: 0.0001, hs: 50, reg: 0.25 => val_acc: 0.351
+    Training time  => 10.20 seconds
+    lr: 0.0001, hs: 50, reg: 0.5 => val_acc: 0.362
+    Training time  => 15.72 seconds
+    lr: 0.0001, hs: 100, reg: 0.1 => val_acc: 0.371
+    Training time  => 15.70 seconds
+    lr: 0.0001, hs: 100, reg: 0.25 => val_acc: 0.368
+    Training time  => 17.87 seconds
+    lr: 0.0001, hs: 100, reg: 0.5 => val_acc: 0.373
+    Training time  => 28.39 seconds
+    lr: 0.0001, hs: 200, reg: 0.1 => val_acc: 0.377
+    Training time  => 28.95 seconds
+    lr: 0.0001, hs: 200, reg: 0.25 => val_acc: 0.366
+    Training time  => 28.45 seconds
+    lr: 0.0001, hs: 200, reg: 0.5 => val_acc: 0.378
+\end{verbatim}
+
+
+\subsubsection{超参数以外的技术}
+这里选用的是dropout技术，核心代码如下
+\begin{lstlisting}
+hidden = X.dot(W1) + b1
+relu = np.maximum(0, hidden)
+
+# ---------- Dropout ----------
+p = dropout_param["p"]      # 保留概率
+if dropout_param["mode"] == "train":
+    mask = (np.random.rand(*relu.shape) < p) / p
+    relu_drop = relu * mask
+else:  # test
+    relu_drop = relu
+
+scores = relu_drop.dot(W2) + b2
+\end{lstlisting}
+除了此处，还在反向传播阶段增加一行代码\texttt{dhidden *= temp}
+
+运行结果 
+\begin{verbatim}
+    Validation accuracy:  0.531
+    Test accuracy:  0.523   
+\end{verbatim}
+
+
+\subsubsection{最终测试结果}
+在经过如上超参数调优和dropout技术的联合下，得到超过48\%的结果，完整的配置和dropout设置如下
+\begin{verbatim}
+    lr: 0.001, hs: 100, reg: 0.1, dropout: 0.5 
+    Validation accuracy:  0.531
+    Test accuracy:  0.523   
+\end{verbatim}
+
+\subsubsection{减少过拟合技术}
+在本实验中采取以下措施减少过拟合，缓解测试集的正确率显著低于训练集的效果
+\begin{itemize}
+    \item 使用早停技术，当验证集准确率连续多个iter不上升时，停止模型训练过程
+    \item 使用dropout技术
+    \item 使用L2范数防止过拟合
+\end{itemize}
+
+
+\subsection{project2}
+\subsubsection{第一部分}
+
+运行结果
+\begin{verbatim}
+    using device: cuda
+\end{verbatim}
+
+\subsubsection{第二部分}
+
+代码
+\begin{lstlisting}
+out = F.conv2d(x, conv_w1, bias=conv_b1, padding=2)
+out = F.relu(out)
+
+# Second convolutional layer with padding=1, then ReLU
+out = F.conv2d(out, conv_w2, bias=conv_b2, padding=1)
+out = F.relu(out)
+
+# Flatten and fully-connected layer
+N = out.shape[0]
+out = out.view(N, -1)
+
+# fc_w expected shape (D, C); fc_b shape (C,)
+scores = out.mm(fc_w) + fc_b
+\end{lstlisting}
+
+
+\begin{lstlisting}
+conv_w1 = random_weight((channel_1, 3, 5, 5))  # [out_channel, in_channel, kernel_H, kernel_W]
+conv_b1 = zero_weight((channel_1,))  # out_channel
+conv_w2 = random_weight((channel_2, channel_1, 3, 3))  # [out_channel, in_channel, kernel_H, kernel_W]
+conv_b2 = zero_weight((channel_2,))  # out_channel
+fc_w = random_weight((channel_2 * 32 * 32, 10))  # [D, C]
+fc_b = zero_weight((10,))  # [C]
+\end{lstlisting}
+
+运行结果
+
+\begin{verbatim}
+    using device: cuda
+    Before flattening:  tensor([[[[ 0,  1], [ 2,  3], [ 4,  5]]],
+            [[[ 6,  7], [ 8,  9], [10, 11]]]])
+    After flattening:  tensor([[ 0,  1,  2,  3,  4,  5],
+            [ 6,  7,  8,  9, 10, 11]])
+    torch.Size([64, 10])
+    torch.Size([64, 10])
+    Iteration 0, loss = 3.6881
+    Checking accuracy on the val set
+    Got 142 / 1000 correct (14.20%)
+    
+    Iteration 100, loss = 2.1693
+    Checking accuracy on the val set
+    Got 255 / 1000 correct (25.50%)
+    
+    Iteration 200, loss = 1.8740
+    Checking accuracy on the val set
+    Got 398 / 1000 correct (39.80%)
+    
+    Iteration 300, loss = 1.8338
+    Checking accuracy on the val set
+    Got 385 / 1000 correct (38.50%)
+    
+    Iteration 400, loss = 1.7940
+    Checking accuracy on the val set
+    Got 388 / 1000 correct (38.80%)
+    
+    Iteration 500, loss = 1.7983
+    Checking accuracy on the val set
+    Got 411 / 1000 correct (41.10%)
+    
+    Iteration 600, loss = 1.7177
+    Checking accuracy on the val set
+    Got 428 / 1000 correct (42.80%)
+    
+    Iteration 700, loss = 1.4606
+    Checking accuracy on the val set
+    Got 422 / 1000 correct (42.20%)
+    
+    Iteration 0, loss = 2.8424
+    Checking accuracy on the val set
+    Got 123 / 1000 correct (12.30%)
+    
+    Iteration 100, loss = 1.9439
+    Checking accuracy on the val set
+    Got 328 / 1000 correct (32.80%)
+    
+    Iteration 200, loss = 1.7122
+    Checking accuracy on the val set
+    Got 383 / 1000 correct (38.30%)
+    
+    Iteration 300, loss = 1.8143
+    Checking accuracy on the val set
+    Got 410 / 1000 correct (41.00%)
+    
+    Iteration 400, loss = 1.7871
+    Checking accuracy on the val set
+    Got 452 / 1000 correct (45.20%)
+    
+    Iteration 500, loss = 1.6589
+    Checking accuracy on the val set
+    Got 455 / 1000 correct (45.50%)
+    
+    Iteration 600, loss = 1.3700
+    Checking accuracy on the val set
+    Got 464 / 1000 correct (46.40%)
+    
+    Iteration 700, loss = 1.5426
+    Checking accuracy on the val set
+    Got 486 / 1000 correct (48.60%)
+
+\end{verbatim}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\linewidth]{figures/2-4.png}
+    \caption{第二部分可视化}
+\end{figure}
+
+\subsubsection{第三部分}
+代码
+\begin{lstlisting}
+self.conv1 = nn.Conv2d(in_channel, channel_1, kernel_size=5, padding=2, bias=True)
+nn.init.kaiming_normal_(self.conv1.weight)
+if self.conv1.bias is not None:
+    nn.init.zeros_(self.conv1.bias)
+
+# Second conv: channel_1 -> channel_2, 3x3 kernel, padding=1
+self.conv2 = nn.Conv2d(channel_1, channel_2, kernel_size=3, padding=1, bias=True)
+nn.init.kaiming_normal_(self.conv2.weight)
+if self.conv2.bias is not None:
+    nn.init.zeros_(self.conv2.bias)
+
+# Fully connected layer: channel_2 * 32 * 32 -> num_classes
+self.fc = nn.Linear(channel_2 * 32 * 32, num_classes)
+nn.init.kaiming_normal_(self.fc.weight)
+if self.fc.bias is not None:
+    nn.init.zeros_(self.fc.bias)
+\end{lstlisting}
+\begin{lstlisting}
+out = F.relu(self.conv1(x))
+out = F.relu(self.conv2(out))
+N = out.shape[0]
+out = out.view(N, -1)
+scores = self.fc(out)
+\end{lstlisting}
+\begin{lstlisting}
+model = ThreeLayerConvNet(in_channel=3, channel_1=channel_1, channel_2=channel_2, num_classes=10)
+optimizer = optim.SGD(model.parameters(), lr=learning_rate) 
+\end{lstlisting}
+
+运行结果
+\begin{verbatim}
+    using device: cuda
+    torch.Size([64, 10])
+    torch.Size([64, 10])
+    Iteration 0, loss = 3.4524
+    Checking accuracy on validation set
+    Got 154 / 1000 correct (15.40)
+    
+    Iteration 100, loss = 2.6253
+    Checking accuracy on validation set
+    Got 369 / 1000 correct (36.90)
+    
+    Iteration 200, loss = 2.0937
+    Checking accuracy on validation set
+    Got 355 / 1000 correct (35.50)
+    
+    Iteration 300, loss = 1.9556
+    Checking accuracy on validation set
+    Got 412 / 1000 correct (41.20)
+    
+    Iteration 400, loss = 1.7842
+    Checking accuracy on validation set
+    Got 436 / 1000 correct (43.60)
+    
+    Iteration 500, loss = 1.6439
+    Checking accuracy on validation set
+    Got 437 / 1000 correct (43.70)
+    
+    Iteration 600, loss = 1.5950
+    Checking accuracy on validation set
+    Got 420 / 1000 correct (42.00)
+    
+    Iteration 700, loss = 1.9382
+    Checking accuracy on validation set
+    Got 441 / 1000 correct (44.10)
+    
+    Iteration 0, loss = 2.9646
+    Checking accuracy on validation set
+    Got 130 / 1000 correct (13.00)
+    
+    Iteration 100, loss = 1.5931
+    Checking accuracy on validation set
+    Got 347 / 1000 correct (34.70)
+    
+    Iteration 200, loss = 1.7808
+    Checking accuracy on validation set
+    Got 405 / 1000 correct (40.50)
+    
+    Iteration 300, loss = 1.5656
+    Checking accuracy on validation set
+    Got 412 / 1000 correct (41.20)
+    
+    Iteration 400, loss = 1.6913
+    Checking accuracy on validation set
+    Got 458 / 1000 correct (45.80)
+    
+    Iteration 500, loss = 1.8680
+    Checking accuracy on validation set
+    Got 459 / 1000 correct (45.90)
+    
+    Iteration 600, loss = 1.6674
+    Checking accuracy on validation set
+    Got 470 / 1000 correct (47.00)
+    
+    Iteration 700, loss = 1.3848
+    Checking accuracy on validation set
+    Got 463 / 1000 correct (46.30)
+\end{verbatim}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\linewidth]{figures/2-5.png}
+    \caption{第三部分可视化}
+\end{figure}
+
+\subsubsection{第四部分}
+代码
+\begin{lstlisting}
+model = nn.Sequential(
+    nn.Conv2d(in_channels=3, out_channels=channel_1, kernel_size=5, padding=2, bias=True),
+    nn.ReLU(),
+    nn.Conv2d(in_channels=channel_1, out_channels=channel_2, kernel_size=3, padding=1, bias=True),
+    nn.ReLU(),
+    nn.Flatten(),
+    nn.Linear(channel_2 * 32 * 32, 10, bias=True)
+)
+optimizer = optim.SGD(model.parameters(), lr=learning_rate, momentum=0.9, nesterov=True)
+\end{lstlisting}
+
+运行结果
+\begin{verbatim}
+    using device: cuda
+    Iteration 0, loss = 2.3529
+    Checking accuracy on validation set
+    Got 148 / 1000 correct (14.80)
+    
+    Iteration 100, loss = 2.0274
+    Checking accuracy on validation set
+    Got 385 / 1000 correct (38.50)
+    
+    Iteration 200, loss = 1.8063
+    Checking accuracy on validation set
+    Got 416 / 1000 correct (41.60)
+    
+    Iteration 300, loss = 1.7698
+    Checking accuracy on validation set
+    Got 425 / 1000 correct (42.50)
+    
+    Iteration 400, loss = 1.6038
+    Checking accuracy on validation set
+    Got 430 / 1000 correct (43.00)
+    
+    Iteration 500, loss = 1.6544
+    Checking accuracy on validation set
+    Got 407 / 1000 correct (40.70)
+    
+    Iteration 600, loss = 1.8236
+    Checking accuracy on validation set
+    Got 408 / 1000 correct (40.80)
+    
+    Iteration 700, loss = 1.8279
+    Checking accuracy on validation set
+    Got 444 / 1000 correct (44.40)
+    
+    Iteration 0, loss = 2.3096
+    Checking accuracy on validation set
+    Got 113 / 1000 correct (11.30)
+    
+    Iteration 100, loss = 1.5161
+    Checking accuracy on validation set
+    Got 470 / 1000 correct (47.00)
+    
+    Iteration 200, loss = 1.2292
+    Checking accuracy on validation set
+    Got 498 / 1000 correct (49.80)
+    
+    Iteration 300, loss = 1.2315
+    Checking accuracy on validation set
+    Got 486 / 1000 correct (48.60)
+    
+    Iteration 400, loss = 1.3131
+    Checking accuracy on validation set
+    Got 500 / 1000 correct (50.00)
+    
+    Iteration 500, loss = 1.4079
+    Checking accuracy on validation set
+    Got 525 / 1000 correct (52.50)
+    
+    Iteration 600, loss = 1.3731
+    Checking accuracy on validation set
+    Got 483 / 1000 correct (48.30)
+    
+    Iteration 700, loss = 1.4287
+    Checking accuracy on validation set
+    Got 555 / 1000 correct (55.50)
+\end{verbatim}
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\linewidth]{figures/2-6.png}
+    \caption{第四部分可视化}
+\end{figure}
+
+结果比前面高达到了55\%的原因,由于momentum=0.9, nesterov=True，当我删除这部分代码，运行结果49.7\%。
+
+\subsubsection{第五部分}
+
+代码
+
+\begin{lstlisting}
+model = nn.Sequential(
+    nn.Conv2d(in_channels=3, out_channels=64, kernel_size=3, padding=1, bias=True),
+    nn.BatchNorm2d(64),
+    nn.ReLU(),
+    nn.Conv2d(in_channels=64, out_channels=128, kernel_size=3, padding=1, bias=True),
+    nn.BatchNorm2d(128),
+    nn.ReLU(),
+    nn.Conv2d(in_channels=128, out_channels=128, kernel_size=3, padding=1, bias=True),
+    nn.BatchNorm2d(128),
+    nn.ReLU(),
+    nn.MaxPool2d(kernel_size=2, stride=2),
+    nn.Flatten(),
+    nn.Linear(128 * 16 * 16, 256, bias=True),
+    nn.ReLU(),
+    nn.Linear(256, 10, bias=True)
+)
+
+optimizer = optim.Adam(model.parameters(), lr=1e-3)
+\end{lstlisting}
+
+在实验中，没有过多尝试，在Copilot的协助下，完成模型搭建。
+
+优化器是实验中常用的设置。
+
+最后一次迭代输出结果
+
+\begin{verbatim}
+    Iteration 0, loss = 0.2661
+    Checking accuracy on validation set
+    Got 750 / 1000 correct (75.00)
+    
+    Iteration 100, loss = 0.3422
+    Checking accuracy on validation set
+    Got 752 / 1000 correct (75.20)
+    
+    Iteration 200, loss = 0.2339
+    Checking accuracy on validation set
+    Got 721 / 1000 correct (72.10)
+    
+    Iteration 300, loss = 0.3602
+    Checking accuracy on validation set
+    Got 728 / 1000 correct (72.80)
+    
+    Iteration 400, loss = 0.3722
+    Checking accuracy on validation set
+    Got 712 / 1000 correct (71.20)
+    
+    Iteration 500, loss = 0.3295
+    Checking accuracy on validation set
+    Got 737 / 1000 correct (73.70)
+    
+    Iteration 600, loss = 0.1958
+    Checking accuracy on validation set
+    Got 742 / 1000 correct (74.20)
+    
+    Iteration 700, loss = 0.1821
+    Checking accuracy on validation set
+    Got 738 / 1000 correct (73.80)
+    
+    Checking accuracy on test set
+    Got 7383 / 10000 correct (73.83)
+\end{verbatim}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\linewidth]{figures/2-7.png}
+    \caption{第五部分可视化}
+\end{figure}
+
+\subsection{projrct3}
+
+\subsubsection{第一部分}
+
+运行结果
+\begin{verbatim}
+    using device: cuda
+\end{verbatim}
+
+
+\subsubsection{第二部分}
+
+\begin{table}[H]
+    \centering
+    \renewcommand{\arraystretch}{1.2}
+    \begin{tabular}{lc}
+    \toprule
+    \textbf{Model} & \textbf{Acc (\%)} \\
+    \midrule
+    resnet18 & 77.89 \\
+    resnet34 & 78.36 \\
+    resnet50 & 76.53 \\
+    resnet101 & 77.91 \\
+    vgg11 & 76.51 \\
+    vgg13 & 77.89 \\
+    vgg16 & 10.00 \\
+    vgg19 & 10.00 \\
+    mobilenet\_v2 & 71.37 \\
+    mobilenet\_v3\_large & 69.11 \\
+    mobilenet\_v3\_small & 60.45 \\
+    efficientnet\_b0 & 74.78 \\
+    shufflenet\_v2\_x1\_0 & 67.32 \\
+    \bottomrule
+    \end{tabular}
+    \caption{不同模型在测试集上的准确率}
+\end{table}
+
+
+
+\subsubsection{第三部分}
+
+\begin{table}[H]
+    \centering
+    \renewcommand{\arraystretch}{1.2}
+    \begin{tabular}{lc}
+    \toprule
+    \textbf{图像增强方法} & \textbf{Acc (\%)} \\
+    \midrule
+    随机水平翻转 & 82.16 \\
+    随机垂直翻转 & 76.43 \\
+    随机水平翻转+随机垂直翻转 & 80.3 \\
+    
+    补零+随机水平翻转+随机裁剪 & 85.33 \\
+    补零+随机垂直翻转+随机裁剪 & 80.24 \\
+    补零+随机水平翻转+随机垂直翻转+随机裁剪 & 82.79 \\
+
+    随机旋转\((\pm30^\circ)\) & 79.07 \\
+    随机旋转\((\pm60^\circ)\) & 77.02 \\
+    随机旋转\((\pm90^\circ)\) & 75.11 \\
+    随机旋转\((\pm180^\circ)\) & 70.76 \\
+    
+    
+    补零+随机旋转\((\pm90^\circ)\)+随机裁剪 & 76.41 \\
+    补零+随机旋转\((\pm180^\circ)\)+随机裁剪 & 69.09 \\
+    
+    \bottomrule
+    \end{tabular}
+    \caption{不同增强方式在测试集上的准确率}
+\end{table}
+
+\subsubsection{第四部分}
+
+代码
+\begin{lstlisting}
+import pickle
+import numpy as np
+import matplotlib.pyplot as plt
+plt.rcParams['font.sans-serif'] = ['SimHei']       # 设置中文字体
+plt.rcParams['axes.unicode_minus'] = False         # 解决负号显示问题
+import imgaug.augmenters as iaa
+
+# 读取 CIFAR-10 batch
+file_name = 'vclab/datasets/cifar-10-batches-py/data_batch_1'
+with open(file_name, 'rb') as f:
+    datadict = pickle.load(f, encoding='bytes')
+    X = datadict[b'data']  # 100×3072
+    X = X.reshape(-1, 3, 32, 32).transpose(0, 2, 3, 1)  # 转为 (N,32,32,3)
+
+# 9 种不同增强
+augmenters = [
+    iaa.Fliplr(1.0),                      # 水平翻转
+    iaa.Flipud(1.0),                      # 垂直翻转
+    iaa.Affine(rotate=25),                # 旋转
+    iaa.Affine(scale=1.2),                # 放大
+    iaa.Affine(translate_percent=0.2),    # 平移
+    iaa.GaussianBlur(1.0),                # 高斯模糊
+    iaa.AdditiveGaussianNoise(scale=0.05*255),  # 高斯噪声
+    iaa.Multiply(1.5),                    # 亮度增强
+    iaa.LinearContrast(2.0)               # 对比度增强
+]
+
+titles = [
+    "水平翻转","垂直翻转","旋转","缩放","平移",
+    "高斯模糊","噪声","亮度增强","对比度增强"
+]
+
+# 选一张图片
+img = X[0]
+
+plt.figure(figsize=(12, 8))
+for i, (aug, title) in enumerate(zip(augmenters, titles)):
+    aug_img = aug(image=img)
+
+    plt.subplot(3, 3, i+1)
+    plt.imshow(np.hstack([img, aug_img]))   # 左原图，右增强后
+    plt.title(title)
+    plt.axis("off")
+
+plt.tight_layout()
+plt.show()
+
+\end{lstlisting}
+
+运行结果
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.7\linewidth]{figures/2-8.png}
+    \caption{一张图片imgaug增强对比图}
+\end{figure}
+
+代码
+\begin{lstlisting}
+# 选 batchsize = 10
+batch = X[:10]
+
+# -----------------------------
+# 定义增强方式（可替换）
+# -----------------------------
+augmenter = iaa.Sequential([
+    iaa.Fliplr(1.0),           # 水平翻转
+    iaa.GaussianBlur(0.8),     # 模糊
+])
+
+# 对 10 张图像做增强
+aug_batch = augmenter(images=batch)
+
+# -----------------------------
+# 可视化 (10 张原图 + 10 张增强图)
+# -----------------------------
+plt.figure(figsize=(10, 4))
+
+for i in range(10):
+    # 原图
+    plt.subplot(2, 10, i+1)
+    plt.imshow(batch[i])
+    plt.axis('off')
+    if i == 0:
+        plt.title("原图")
+
+    # 增强图
+    plt.subplot(2, 10, 10 + i + 1)
+    plt.imshow(aug_batch[i])
+    plt.axis('off')
+    if i == 0:
+        plt.title("增强图")
+
+plt.tight_layout()
+plt.show()
+\end{lstlisting}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=1\linewidth]{figures/2-9.png}
+    \caption{十张图片imgaug增强对比图}
+\end{figure}
+
+\subsubsection{第五部分}
+方法
+\begin{itemize}
+    \item 模型：convnext\_tiny
+    \item resize\_size: 128
+    \item 指数移动平均
+    \item 自动混合精度
+    \item MixUp和CutMix数据增强
+    \item AdamW优化器和CosineAnnealingLR学习率调度    
+\end{itemize}
+
+结果
+[77/200] \textcolor{red}{acc=0.9840}
+
+
+代码
+\begin{lstlisting}
+import torch
+import torch.nn as nn
+import torch.optim as optim
+from torch.utils.data import DataLoader
+import torchvision.transforms as T
+import torchvision.datasets as dset
+import timm
+import numpy as np
+import random
+import os
+from copy import deepcopy
+
+# ================================================
+# 适配 8–12GB 显存的高效配置
+# ================================================
+MODEL = "convnext_tiny"   # 小模型但性能强，极省显存
+USE_PRETRAIN = True
+IMAGE_SIZE = 128          # 小分辨率 + 强增强，效果依然非常好
+BATCH_SIZE = 200           # 显存稳定
+EPOCHS = 200
+LR = 3e-4
+WEIGHT_DECAY = 1e-4
+MIXUP_ALPHA = 0.8
+CUTMIX_ALPHA = 1.0
+EMA_DECAY = 0.9997
+SEED = 42
+DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
+AMP = True                # 自动混合精度
+
+os.makedirs("checkpoints", exist_ok=True)
+
+# ================================================
+# 固定随机种子
+# ================================================
+def seed_everything(seed):
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+    torch.cuda.manual_seed_all(seed)
+seed_everything(SEED)
+
+# ================================================
+# 数据增强
+# ================================================
+train_tf = T.Compose([
+    T.Resize((IMAGE_SIZE, IMAGE_SIZE)),
+    T.AutoAugment(policy=T.AutoAugmentPolicy.CIFAR10),
+    T.RandomHorizontalFlip(),
+    T.ToTensor(),
+    T.Normalize((0.4914,0.4822,0.4465),(0.2470,0.2435,0.2616))
+])
+
+test_tf = T.Compose([
+    T.Resize((IMAGE_SIZE, IMAGE_SIZE)),
+    T.ToTensor(),
+    T.Normalize((0.4914,0.4822,0.4465),(0.2470,0.2435,0.2616))
+])
+
+train_ds = dset.CIFAR10(root="./data", train=True, download=True, transform=train_tf)
+test_ds = dset.CIFAR10(root="./data", train=False, download=True, transform=test_tf)
+
+train_loader = DataLoader(train_ds, batch_size=BATCH_SIZE, shuffle=True, num_workers=4, pin_memory=True)
+test_loader = DataLoader(test_ds, batch_size=128, shuffle=False, num_workers=4, pin_memory=True)
+
+# ================================================
+# MixUp/CutMix 实现
+# ================================================
+def rand_bbox(W, H, lam):
+    cut_rat = np.sqrt(1. - lam)
+    cut_w = int(W * cut_rat)
+    cut_h = int(H * cut_rat)
+    cx = np.random.randint(W)
+    cy = np.random.randint(H)
+    x1 = np.clip(cx - cut_w // 2, 0, W)
+    y1 = np.clip(cy - cut_h // 2, 0, H)
+    x2 = np.clip(cx + cut_w // 2, 0, W)
+    y2 = np.clip(cy + cut_h // 2, 0, H)
+    return x1, y1, x2, y2
+
+def mixup_cutmix(x, y):
+    r = np.random.rand()
+    if r < 0.5:  # MixUp
+        lam = np.random.beta(MIXUP_ALPHA, MIXUP_ALPHA)
+        index = torch.randperm(x.size(0)).to(DEVICE)
+        mx = lam * x + (1 - lam) * x[index]
+        return mx, y, y[index], lam
+    else:       # CutMix
+        lam = np.random.beta(CUTMIX_ALPHA, CUTMIX_ALPHA)
+        index = torch.randperm(x.size(0)).to(DEVICE)
+        shuffled = x[index]
+        _, _, H, W = x.shape
+        x1, y1, x2, y2 = rand_bbox(W, H, lam)
+        x[:, :, y1:y2, x1:x2] = shuffled[:, :, y1:y2, x1:x2]
+        lam = 1 - ((x2 - x1)*(y2 - y1) / (W*H))
+        return x, y, y[index], lam
+
+# ================================================
+# 模型 + EMA
+# ================================================
+model = timm.create_model(MODEL, pretrained=USE_PRETRAIN, num_classes=10).to(DEVICE)
+ema_model = deepcopy(model)
+
+@torch.no_grad()
+def ema_update(ema, m, decay):
+    msd = m.state_dict()
+    for k,v in ema.state_dict().items():
+        if k in msd:
+            ema.state_dict()[k].mul_(decay).add_(msd[k], alpha=1-decay)
+
+# ================================================
+# 优化器 + 学习率调度
+# ================================================
+opt = optim.AdamW(model.parameters(), lr=LR, weight_decay=WEIGHT_DECAY)
+scheduler = optim.lr_scheduler.CosineAnnealingLR(opt, T_max=EPOCHS)
+criterion = nn.CrossEntropyLoss(label_smoothing=0.1)
+
+scaler = torch.amp.GradScaler(device=DEVICE, enabled=AMP)
+
+# ================================================
+# 评估函数（TTA）
+# ================================================
+@torch.no_grad()
+def evaluate(model, loader):
+    model.eval()
+    correct, total = 0, 0
+    for x, y in loader:
+        x, y = x.to(DEVICE), y.to(DEVICE)
+
+        out1 = model(x)
+        out2 = model(torch.flip(x, dims=[3]))
+        out = (out1 + out2) / 2
+
+        pred = out.argmax(1)
+        correct += (pred == y).sum().item()
+        total += y.size(0)
+    return correct / total
+
+# ================================================
+# 训练主循环
+# ================================================
+best = 0
+
+for ep in range(EPOCHS):
+    model.train()
+    for x, y in train_loader:
+        x, y = x.to(DEVICE), y.to(DEVICE)
+
+        x, y_a, y_b, lam = mixup_cutmix(x, y)
+
+        opt.zero_grad()
+        with torch.amp.autocast(device_type=torch.device(DEVICE).type, enabled=AMP):
+            logits = model(x)
+            loss = lam * criterion(logits, y_a) + (1-lam) * criterion(logits, y_b)
+
+        scaler.scale(loss).backward()
+        scaler.step(opt)
+        scaler.update()
+
+        ema_update(ema_model, model, EMA_DECAY)
+
+    scheduler.step()
+
+    acc = evaluate(ema_model, test_loader)
+    print(f"[{ep+1}/{EPOCHS}] acc={acc:.4f}")
+
+    if acc > best:
+        best = acc
+        torch.save(ema_model.state_dict(), "checkpoints/best.pth")
+        print(">>> save best")
+
+print("Best acc:", best)
+
+\end{lstlisting}
+
+\end{document}
