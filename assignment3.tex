@@ -1,0 +1,280 @@
+\documentclass{xjtureport}
+% =============================================
+% Part 0 Edit the info
+% =============================================
+\major{人工智能}
+\name{李小萌}
+\title{实验报告}
+\stuid{1234567890}
+\college{人工智能学院}
+\date{\zhtoday}
+% \lab{寝室}
+\course{计算机视觉与模式识别}
+% \instructor{Hao}
+% \grades{59}
+\expname{课程实验3：数字生成}
+% \exptype{设计实验}
+% \partner{Bob}
+
+\begin{document}
+% =============================================
+% Part 1 Header
+% =============================================
+\makecover
+\makeheader
+
+% =============================================
+% Part 2 Main document
+% =============================================
+
+\section{实验目的和要求}
+本实验旨在通过对手写数字生成任务的实现，加深对深度生成模型基本原理和应用方法的理解。以 MNIST 手写数字数据集为基础，研究条件生成模型在图像生成中的作用，掌握在给定类别条件下生成对应数字图像的实现过程。通过构建并训练 CVAE、CGAN 或 Conditional Diffusion 等模型，理解不同生成模型的网络结构特点及其训练机制。同时，通过对生成结果的可视化与分析，从而提升对深度学习生成模型的实践能力和分析能力。
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.5\linewidth]{figures/3-1.png}
+    \caption{生成数字示意图}
+\end{figure}
+
+\section{实验方法和原理}
+
+\subsection{MNIST}
+
+MNIST 数据集是机器学习与深度学习领域中常用的手写数字数据集，包含数字 0 至 9 共十个类别。数据集中的图像均为 28×28 像素的灰度图像，每张图像对应一个明确的数字标签。MNIST 数据集结构简单、标注准确，能够较好地反映手写数字的基本形态特征，广泛应用于分类、检测及图像生成等实验任务中。
+
+在本实验中，MNIST 数据集作为手写数字生成模型的训练数据，为条件生成模型提供了标准且稳定的学习样本。通过对 MNIST 数据的学习，模型能够掌握不同数字类别在笔画结构、形态分布等方面的特征差异，为后续在给定数字条件下生成对应手写数字图像提供数据基础。同时，MNIST 数据集规模适中、预处理简单，有利于快速验证生成模型的有效性和实验结果的可重复性。
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.6\linewidth]{figures/3-2.png}
+    \caption{MNIST数据集示意图}
+\end{figure}
+
+\subsection{CVAE}
+条件变分自编码器（CVAE）是一种生成模型，可以根据给定的条件信息（如标签或文本描述）生成符合特定要求的数据（如图像或文本）。
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.6\linewidth]{figures/3-3.png}
+    \caption{CVAE结构图示}
+\end{figure}
+
+\subsubsection{生成式假设}
+
+条件变分自编码器（Conditional Variational Auto-Encoder, CVAE）在标准 VAE 的隐变量先验中显式引入类别条件 $y$，刻画在给定类别条件下的数据生成过程。其生成模型假设为：
+\begin{align}
+    p_\theta(x \mid y)
+    &= \int p_\theta(x \mid z, y)\, p(z \mid y)\, \mathrm{d}z, \\
+    p(z \mid y)
+    &= \mathcal{N}\!\left(z;\,\mu_y,\, \sigma_y^2 \mathbf{I}\right),
+\end{align}
+其中隐变量 $z \in \mathbb{R}^d$ 表示低维潜在表示，$y$ 为离散类别标签。对于不同类别，隐空间先验的均值 $\mu_y$ 和方差 $\sigma_y^2$ 可以不同，从而增强条件生成能力。解码分布 $p_\theta(x \mid z, y)$ 通常建模为伯努利分布（适用于二值图像）或高斯分布（适用于连续像素值）。
+
+\subsubsection{网络结构}
+
+CVAE 由条件编码器和条件解码器组成，均以类别信息作为显式输入：
+\begin{itemize}
+    \item \textbf{编码器} $q_\phi(z \mid x, y)$：将输入样本 $x$ 与标签 $y$ 的 one-hot 向量拼接后，输入 CNN 或 MLP 网络，输出潜在分布参数 $\mu_z$ 与 $\log \sigma_z^2$。
+    \item \textbf{解码器} $p_\theta(x \mid z, y)$：将采样得到的潜在变量 $z$ 与 one-hot$(y)$ 拼接后，输入镜像结构的 CNN 或 MLP 网络，输出重构样本的像素均值 $\mu_x$。对于 MNIST 数据集，输出层通常使用 Sigmoid 激活函数，以约束像素值在 $[0,1]$ 区间。
+\end{itemize}
+
+\subsubsection{训练目标}
+
+CVAE 通过最大化条件对数似然的证据下界（Evidence Lower Bound, ELBO）进行训练，其目标函数为：
+\begin{equation}
+\mathcal{L}_{\text{CVAE}}
+=
+\mathbb{E}_{q_\phi(z \mid x, y)} \!\left[ \log p_\theta(x \mid z, y) \right]
+-
+\beta\, D_{\mathrm{KL}}\!\left(q_\phi(z \mid x, y) \,\|\, p(z \mid y)\right),
+\end{equation}
+其中第一项为重构误差，第二项为变分后验与条件先验之间的 Kullback--Leibler 散度。当 $\beta=1$ 时退化为标准 CVAE；当 $\beta>1$ 时，可得到 $\beta$-VAE 形式，以增强潜变量的解耦性与可解释性。训练过程中使用重参数化技巧和随机梯度变分推断。
+
+\subsubsection{重参数化技巧}
+
+重参数化技巧（Reparameterization Trick）的核心思想是将随机采样过程与变分参数 $\phi$ 解耦，使梯度能够通过随机节点反向传播。具体而言，对于变分后验
+\[
+q_\phi(z \mid x, y) = \mathcal{N}\!\left(z;\,\mu_z,\, \sigma_z^2 \mathbf{I}\right),
+\]
+可将采样过程改写为：
+\begin{equation}
+z = \mu_z + \sigma_z \odot \epsilon, 
+\qquad 
+\epsilon \sim \mathcal{N}(0, \mathbf{I}),
+\end{equation}
+其中 $\epsilon$ 为与模型参数无关的标准高斯噪声，$\odot$ 表示逐元素乘法。通过该变换，模型参数仅影响确定性映射，从而可以使用标准反向传播优化 ELBO。
+
+
+
+\subsection{CGAN}
+\subsubsection{生成式假设}
+
+条件生成对抗网络（Conditional Generative Adversarial Network, CGAN）在标准 GAN 的基础上引入条件变量 $y$，通过显式建模条件分布 $p(x \mid y)$ 实现可控生成。其基本假设为：在给定类别标签 $y$ 的条件下，生成器通过噪声变量 $z$ 学习真实数据分布：
+\begin{equation}
+x = G_\theta(z, y), \qquad z \sim p(z),
+\end{equation}
+其中 $z \in \mathbb{R}^d$ 通常服从标准正态分布或均匀分布，$G_\theta(\cdot)$ 表示条件生成器。判别器 $D_\phi(x, y)$ 的目标是在给定条件 $y$ 下区分真实样本与生成样本。
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.6\linewidth]{figures/3-4.png}
+    \caption{CGAN结构图示}
+\end{figure}
+
+\subsubsection{网络结构}
+
+CGAN 由条件生成器和条件判别器组成，二者均将类别信息作为额外输入：
+\begin{itemize}
+    \item \textbf{生成器} $G_\theta(z, y)$：将噪声向量 $z$ 与标签 $y$ 的 one-hot 向量拼接后，输入 MLP 或反卷积网络（CNN），逐层上采样生成与真实数据同分辨率的样本 $x$。
+    \item \textbf{判别器} $D_\phi(x, y)$：将输入样本 $x$ 与 one-hot$(y)$ 在通道维或特征维拼接后，输入 CNN 或 MLP 网络，输出该样本在条件 $y$ 下来自真实数据分布的概率。
+\end{itemize}
+
+\subsubsection{训练目标}
+
+CGAN 使用条件对抗损失进行训练，其 min--max 博弈目标为：
+\begin{align}
+\min_{G_\theta}\max_{D_\phi}\; V(D, G)
+=&\; \mathbb{E}_{x \sim p_{\text{data}}(x \mid y)} 
+\left[\log D_\phi(x, y)\right] \nonumber \\
+&+ \mathbb{E}_{z \sim p(z)}
+\left[\log\left(1 - D_\phi(G_\theta(z, y), y)\right)\right].
+\end{align}
+
+在实际训练中，通常采用非饱和生成器损失改善梯度质量，即生成器最小化：
+\begin{equation}
+\mathcal{L}_G
+=
+- \mathbb{E}_{z \sim p(z)}
+\left[\log D_\phi(G_\theta(z, y), y)\right],
+\end{equation}
+而判别器最小化：
+\begin{equation}
+\mathcal{L}_D
+=
+- \mathbb{E}_{x \sim p_{\text{data}}}
+\left[\log D_\phi(x, y)\right]
+- \mathbb{E}_{z \sim p(z)}
+\left[\log\left(1 - D_\phi(G_\theta(z, y), y)\right)\right].
+\end{equation}
+
+\subsection{条件扩散模型}
+
+本实验条件扩散模型使用 Classifier-Free Diffusion Guidance (CFDG) 生成符合条件 $y$ 的样本 $x$，无需额外分类器即可进行条件引导。
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.6\linewidth]{figures/3-5.png}
+    \caption{Classifier-Free Diffusion Guidance图示}
+\end{figure}
+
+\subsubsection{条件数据生成过程}
+
+在 CFDG 中，数据生成过程仍然基于正向扩散和逆向去噪：
+\begin{itemize}
+    \item \textbf{正向扩散过程}：
+    \[
+    q(x_t \mid x_{t-1}) = \mathcal{N}(x_t; \sqrt{1-\beta_t}\, x_{t-1}, \beta_t \mathbf{I}), \quad t=1,\dots,T
+    \]
+    将真实样本 $x_0$ 转化为纯噪声 $x_T$。
+    \item \textbf{条件逆扩散过程}：
+    \[
+    x_{t-1} \sim p_\theta(x_{t-1} \mid x_t, y) 
+    \quad\text{或使用引导形式}\quad
+    x_{t-1} \sim p_\theta(x_{t-1} \mid x_t, y) + s \big(p_\theta(x_{t-1} \mid x_t, y) - p_\theta(x_{t-1} \mid x_t, \emptyset)\big),
+    \]
+    其中 $s$ 为条件引导强度，$p_\theta(x_{t-1} \mid x_t, \emptyset)$ 表示模型在无条件下预测。
+\end{itemize}
+
+\subsubsection{网络结构}
+
+核心网络是条件去噪网络 $\epsilon_\theta(x_t, t, y)$：
+\begin{itemize}
+    \item 输入为当前噪声 $x_t$、时间步编码 $t$ 以及条件 $y$（如 one-hot 标签或文本嵌入）。在训练时，随机以一定概率丢弃条件 $y$，让模型同时学习有条件和无条件的去噪。
+    \item 输出为噪声预测 $\hat{\epsilon}_t$，用于逆扩散生成 $x_0$。
+    \item 条件融合通常通过特征拼接或注意力机制实现，保证条件信息有效作用于去噪过程。
+\end{itemize}
+
+\subsubsection{训练目标}
+
+训练目标是条件与无条件下的噪声预测均方误差：
+\[
+\mathcal{L}_{\text{CFDG}} = \mathbb{E}_{x_0, y, \epsilon \sim \mathcal{N}(0,\mathbf{I}), t} \Big[
+\|\epsilon - \epsilon_\theta(\sqrt{\bar{\alpha}_t} x_0 + \sqrt{1-\bar{\alpha}_t} \epsilon, t, y_{\text{drop}})\|^2
+\Big],
+\]
+其中 $y_{\text{drop}}$ 表示训练时随机丢弃条件（例如以概率 $p$ 置为空），$\bar{\alpha}_t = \prod_{s=1}^t (1-\beta_s)$。  
+在采样阶段，可通过调节条件强度 $s>1$ 来增强条件控制能力，从而实现高质量的条件生成。
+
+
+\section{实验结果与可视化分析}
+
+\subsection{CVAE}
+
+本节展示条件变分自编码器（CVAE）的生成结果与分析。图~\ref{fig:cvae_results} 给出了模型在测试集上的生成样本，其中每一列对应不同类别标签，展示了 CVAE 对条件信息的捕捉能力。
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.5\linewidth]{figures/3-6.png}
+    \caption{CVAE生成结果示例}
+    \label{fig:cvae_results}
+\end{figure}
+
+从图中可以观察到：
+\begin{itemize}
+    \item CVAE 能够根据给定类别生成对应特征的样本，例如数字、手写字体或对象形状。
+    \item 潜在变量的连续性使得生成结果在同一类别内保持一定多样性，但仍可能存在模糊或细节缺失。
+    \item 对比真实样本，CVAE 在整体结构上复现良好，但对高频细节（如边缘纹理）可能有所欠缺。
+\end{itemize}
+
+实验表明，CVAE 在条件控制和样本多样性方面表现稳定，但在高分辨率或复杂场景下仍受限于模型容量和重构能力。
+
+\subsection{CGAN}
+
+本节展示条件生成对抗网络（CGAN）的生成结果与分析。图~\ref{fig:cgan_results} 展示了在不同类别条件下，CGAN 生成的样本效果。
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.5\linewidth]{figures/3-7.png}
+    \caption{CGAN生成结果示例}
+    \label{fig:cgan_results}
+\end{figure}
+
+从图中可以观察到：
+\begin{itemize}
+    \item CGAN 能够生成符合给定类别条件的样本，并在整体结构和形态上与真实数据高度一致。
+    \item 与 CVAE 相比，CGAN 生成的图像在视觉上更清晰，细节表现更丰富，噪声和模糊现象明显减少。
+    \item 样本多样性较高，但在极端条件或边缘类别上可能出现模式坍塌（mode collapse）的情况。
+    \item 训练 CGAN 所需的 epoch 数量较多，总训练时间明显长于 CVAE。这主要是因为对抗训练需要生成器和判别器反复博弈以达到平衡，同时确保生成器能够稳定学习条件分布。
+\end{itemize}
+
+实验表明，CGAN 在条件生成任务中具有较强的保真度和视觉效果优势，但训练过程易受超参数影响，需要注意生成器和判别器的平衡。
+
+\subsection{条件扩散模型（CFDG）}
+
+本节展示基于 Classifier-Free Diffusion Guidance (CFDG) 的条件扩散模型生成效果，并分析不同条件引导强度 $s$ 对生成结果的影响。图~\ref{fig:cdm_results} 给出了CFDG生成的结果图。图~\ref{fig:cdm_s_comparison} 给出了相同条件下，使用不同 $s$ 值生成的样本对比。
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.5\linewidth]{figures/3-8.png}
+    \caption{CFDG生成结果示例}
+    \label{fig:cdm_results}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=1.0\linewidth]{figures/3-9.png}
+    \caption{CFDG生成结果对比示例}
+    \label{fig:cdm_s_comparison}
+\end{figure}
+每组列为相同条件 $y$ 下，使用不同条件强度 $s$ 的生成样本。可以观察到 $s$ 越大，条件控制效果越明显，但可能伴随多样性降低或轻微过拟合现象。
+
+从图中可以观察到：
+\begin{itemize}
+    \item 当 $s$ 较小时，生成样本保留较多多样性，但条件控制不够强，某些特征可能不明显。
+    \item 随着 $s$ 增大，生成结果更严格符合条件 $y$，目标特征更加突出，模型的条件引导效果明显提升。
+    \item 过大的 $s$ 可能导致生成多样性下降，出现轻微模式收敛或细节损失，需要在条件控制强度与样本多样性之间权衡。
+    \item 训练阶段与采样阶段均使用重参数化与随机时间步采样，保证梯度稳定并支持高质量生成。
+\end{itemize}
+
+实验表明，通过调节条件强度 $s$，可以灵活控制生成样本对条件的依赖程度，从而在生成质量与多样性之间取得平衡。
+
+
+\end{document}
