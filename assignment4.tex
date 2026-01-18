@@ -1,0 +1,304 @@
+\documentclass{xjtureport}
+\usepackage{subcaption}
+% =============================================
+% Part 0 Edit the info
+% =============================================
+\major{人工智能}
+\name{李小萌}
+\title{实验报告}
+\stuid{1234567890}
+\college{人工智能学院}
+\date{\zhtoday}
+% \lab{寝室}
+\course{计算机视觉与模式识别}
+% \instructor{Hao}
+% \grades{59}
+\expname{课程实验4：3DGS实验}
+% \exptype{设计实验}
+% \partner{Bob}
+
+\begin{document}
+% =============================================
+% Part 1 Header
+% =============================================
+\makecover
+\makeheader
+
+% =============================================
+% Part 2 Main document
+% =============================================
+
+\section{实验目的}
+\begin{enumerate}
+    \item \textbf{理解 3DGS（3D Gaussian Splatting）场景表示原理:} 掌握基于高斯分布的三维场景表示方式，包括高斯的位置、协方差、颜色和不透明度等参数。
+    \item \textbf{学习从多视图图像中构建连续三维场景表示的方法:} 通过训练 3DGS 模型，将离散多视角图像学习为统一的三维场景表示。
+    \item \textbf{实现新视点图像合成能力:} 在给定任意新的相机位姿（位置 + 朝向）时，能够渲染出对应视角下的高质量图像。
+    \item \textbf{验证 3D 场景表示的表达能力与泛化能力:} 通过对未参与训练的视角进行渲染，评估模型对真实场景的重建与表达效果。
+\end{enumerate}
+
+\section{实验方法和原理}
+
+\subsection{三维高斯表示}
+
+3D Gaussian Splatting 使用一组三维高斯函数对场景进行显式建模。第 i 个高斯可表示为：
+\[
+G_i(\mathbf{x})=\alpha_i \exp \left(-\frac{1}{2}\left(\mathbf{x}-\mu_i\right)^T \Sigma_i^{-1}\left(\mathbf{x}-\mu_i\right)\right)
+\]
+其中：
+\begin{itemize}
+    \item \(\mu_i\):高斯中心位置;
+    \item \(\Sigma_i\):三维协方差矩阵;
+    \item \(\alpha_i\):不透明度.
+\end{itemize}
+整个场景由大量高斯函数的叠加近似形成，从而在连续空间中表示复杂的几何与外观结构。
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.4\linewidth]{figures/4-1.png}
+    \caption{3DGS图示}
+\end{figure}
+为了保证协方差矩阵的正定性，3DGS 通常采用以下参数化方式：
+\[\Sigma=R S S^T R^T\]
+其中：
+\begin{itemize}
+    \item \(R\)为旋转矩阵;
+    \item \(S\)为对角尺度矩阵.
+\end{itemize}
+
+这种分解方式不仅保证了数值稳定性，同时使高斯形状可自由拉伸与旋转，更好地贴合真实场景结构。
+
+
+\subsection{仿射变换}
+
+在 3D Gaussian Splatting 中，为了将三维高斯从世界坐标系映射到相机坐标系，需要对高斯中心位置及其空间分布施加仿射变换。该过程由相机外参描述，包括旋转和平移操作。
+
+给定相机外参 $(R, t)$，三维空间中任意点 $\mathbf{x}$ 在相机坐标系下的表示为：
+\[
+\mathbf{x}' = R \mathbf{x} + t
+\]
+
+其中：
+\begin{itemize}
+    \item $R$ 为相机旋转矩阵；
+    \item $t$ 为相机平移向量。
+\end{itemize}
+
+对于三维高斯，其中心位置 $\mu$ 经仿射变换后变为：
+\[
+\mu' = R \mu + t
+\]
+
+同时，其协方差矩阵在旋转作用下更新为：
+\[
+\Sigma' = R \Sigma R^T
+\]
+
+该仿射变换保证了高斯在不同相机视角下仍能保持正确的空间位置和几何形态，为后续投影与渲染提供一致的几何基础。
+
+
+\subsection{雅可比矩阵}
+
+在将三维高斯投影到二维图像平面时，需要将其三维协方差矩阵映射为二维协方差矩阵。该映射过程通过相机投影函数的一阶线性近似实现，即利用雅可比矩阵完成。
+
+设三维点 $\mathbf{X}$ 通过透视投影函数 $\pi(\cdot)$ 映射至二维像素坐标：
+\[
+\mathbf{x} = \pi(\mathbf{X})
+\]
+
+在高斯中心附近，对投影函数进行一阶泰勒展开，其雅可比矩阵定义为：
+\[
+J = \frac{\partial \pi(\mathbf{X})}{\partial \mathbf{X}}
+\]
+
+利用该雅可比矩阵，三维高斯的协方差矩阵可被映射为二维高斯的协方差：
+\[
+\Sigma_{2D} = J \Sigma_{3D} J^T
+\]
+
+该线性近似在局部范围内有效，使得三维高斯在屏幕空间中被表示为二维椭圆分布，从而支持高效的屏幕空间高斯展开与渲染。
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.6\linewidth]{figures/4-13.png}
+    \caption{雅可比图示}
+\end{figure}
+\subsection{球谐函数}
+
+为了刻画高斯在不同观察方向下的视角相关外观变化，3D Gaussian Splatting 采用球谐函数（Spherical Harmonics, SH）对颜色进行建模。
+
+球谐函数是一组定义在单位球面上的正交基函数，可用于近似表示方向相关的辐射分布。对于每个高斯，其颜色表示为：
+\[
+c(\mathbf{d}) = \sum_{l=0}^{L} \sum_{m=-l}^{l} c_{l,m} Y_{l}^{m}(\mathbf{d})
+\]
+
+其中：
+\begin{itemize}
+    \item $\mathbf{d}$ 为观察方向；
+    \item $Y_l^m$ 为球谐基函数；
+    \item $c_{l,m}$ 为对应的球谐系数；
+    \item $L$ 为球谐阶数。
+\end{itemize}
+
+通过球谐函数建模，高斯能够表达一定程度的非朗伯反射特性，使渲染结果在不同视角下具有更真实的光照与颜色变化效果。
+
+\subsection{高斯密度的自适应优化}
+
+在 3D Gaussian Splatting 优化过程中，高斯球数量与分布通过自适应密度控制动态调整，以缓解欠重建或过重建现象。
+
+在训练过程中，低贡献高斯（不透明度 $\alpha$ 持续较低）会被剔除，以减少冗余并提高计算效率。对于欠重建或过重建区域，高斯中心位置的梯度通常较大，表明需要调整高斯密度。设梯度阈值 $\tau_g$，当
+\[
+\left\| \frac{\partial \mathcal{L}}{\partial \mu} \right\| > \tau_g
+\]
+时，该高斯球将进行密度优化。
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.5\linewidth]{figures/4-2.png}
+    \caption{密度调整策略}
+\end{figure}
+
+密度调整策略根据高斯尺度执行：小尺度高斯通过克隆增加局部密度；大尺度高斯通过分裂拆分为多个小高斯，以提升局部几何精度。同时，为抑制训练初期相机附近漂浮伪影，每隔约 3000 次迭代，将高斯不透明度 $\alpha$ 重置接近 0，后续仅对对渲染有贡献的高斯恢复 $\alpha$，未被激活的高斯自动剔除。
+
+
+\section{实验步骤}
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=1\linewidth]{figures/4-3.png}
+    \caption{3DGS工作流}
+\end{figure}
+
+\subsection{实验环境准备}
+本实验基于快速启动镜像进行环境部署，以确保实验流程与 3D Gaussian Splatting 原始实现保持一致。实验环境配置如下：
+
+\begin{itemize}
+    \item 运行镜像：\texttt{graphdeco-inria/gaussian-splatting/3D-gaussian-splatting-quick\_start:v1}
+    \item GPU：NVIDIA RTX 4090D（24GB 显存）
+    \item CPU：18 vCPU，AMD EPYC 9754 128-Core Processor
+    \item 内存：60 GB
+    \item 系统盘：30 GB
+    \item 数据盘：50 GB
+\end{itemize}
+
+镜像中已预先配置完成 CUDA、PyTorch 及 3D Gaussian Splatting 所需依赖，避免了环境配置差异对实验结果的影响。
+
+\subsection{数据集准备}
+
+本实验基于一段高空吊车作业视频构建三维重建数据集。视频以不同视角连续拍摄静态场景，场景中无明显动态物体，适合进行基于多视角一致性的三维重建与新视点合成实验。
+\begin{figure}[H]
+    \centering
+    \begin{minipage}[b]{0.48\linewidth}
+        \centering
+        \includegraphics[width=\linewidth]{figures/4-4.png}
+    \end{minipage}
+    \hfill
+    \begin{minipage}[b]{0.48\linewidth}
+        \centering
+        \includegraphics[width=\linewidth]{figures/4-5.png}
+
+    \end{minipage}
+        \caption{数据集示例 }
+\end{figure}
+
+
+通过从视频中提取连续帧图像，构建多视角观测数据，为后续相机位姿估计和三维高斯场景表示学习提供输入。
+
+\subsection{FFmpeg}
+
+为将原始视频转换为多视角图像序列，实验采用 FFmpeg 工具对视频进行帧抽取处理。通过设定合适的采样间隔，从视频中均匀提取图像帧，共获得 600 张 RGB 图像。
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=1\linewidth]{figures/4-6.png}
+    \caption{FFmpeg 处理结果}
+\end{figure}
+该步骤保证了相邻帧之间具有足够的视角变化，同时维持较高的图像重叠度，有利于后续的 Structure-from-Motion 重建。
+
+\subsection{COLMAP}
+
+在获得图像序列后，使用 COLMAP 对抽取的图像进行 Structure-from-Motion 重建。COLMAP 自动完成特征提取、特征匹配以及相机位姿估计过程，最终输出：
+\begin{itemize}
+    \item 相机的内参和外参参数；
+    \item 稀疏三维点云；
+    \item 场景坐标系与尺度信息。
+\end{itemize}
+
+COLMAP 的重建结果作为 3D Gaussian Splatting 模型的初始化输入，为高斯球的位置初始化与场景几何建模提供基础。
+
+\begin{figure}[H]
+    \centering
+    \begin{minipage}[b]{0.35\linewidth}
+        \centering
+        \includegraphics[width=\linewidth]{figures/4-7.png}
+    \end{minipage}
+    \hfill
+    \begin{minipage}[b]{0.62\linewidth}
+        \centering
+        \includegraphics[width=\linewidth]{figures/4-8.png}
+
+    \end{minipage}
+        \caption{COLMAP 结果与可视化 }
+\end{figure}
+
+\subsection{模型训练}
+
+基于 COLMAP 输出的相机参数与稀疏点云，使用官方 3D Gaussian Splatting 实现对场景进行训练。训练过程中随机采样相机视角进行可微渲染，并通过渲染结果与真实图像之间的重建误差对高斯参数进行优化。
+
+同时，采用官方实现中的自适应密度控制策略，对高斯球进行克隆、分裂及剔除操作，使高斯分布逐步逼近真实场景结构。训练完成后，模型能够在给定新的相机位姿下生成对应的新视点图像。
+
+\subsection{实验结果}
+为了更直观地观察训练后高斯分布及场景结构，实验使用官方提供的 \textbf{viewer 可视化工具} 对模型进行可视化。
+\begin{figure}[H]
+    \centering
+    % 第一行
+    \begin{subfigure}[b]{0.48\linewidth}
+        \centering
+        \includegraphics[width=\linewidth]{figures/4-9.png}
+        \caption{吊车侧面图}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}[b]{0.48\linewidth}
+        \centering
+        \includegraphics[width=\linewidth]{figures/4-10.png}
+        \caption{吊车后背图}
+    \end{subfigure}
+
+    \vspace{0.3cm} % 两行之间的间距
+
+    % 第二行
+    \begin{subfigure}[b]{0.48\linewidth}
+        \centering
+        \includegraphics[width=\linewidth]{figures/4-11.png}
+        \caption{远处车库图}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}[b]{0.48\linewidth}
+        \centering
+        \includegraphics[width=\linewidth]{figures/4-12.png}
+        \caption{停车场图}
+    \end{subfigure}
+
+    % 总图例
+    \caption{吊车场景及周边环境渲染结果}
+    \label{fig:crane_scene}
+\end{figure}
+
+从图中可以观察到：
+
+\begin{itemize}
+    \item 模型能够准确恢复场景的整体结构和几何细节，高空吊车及周边地面设施的轮廓清晰。
+    \item 从未见过的测试视角渲染结果与真实图像具有较高一致性，说明模型具备较好的新视点合成能力。
+\end{itemize}
+
+此外，训练过程中模型高斯数量动态调整，初始稀疏点云通过 densify 和 prune 操作逐渐优化，使得最终高斯分布密度适中，既保证渲染细节，又控制了计算资源消耗。实验结果表明，3D Gaussian Splatting 方法能够在单卡 GPU 环境下实现高质量新视点渲染，验证了其在实际三维场景重建与表示中的有效性。
+\section{分析与总结}
+
+本实验基于高空吊车视频，完成了从多视角图像到三维高斯场景表示的建模与新视点渲染全过程。通过实验可以得到以下主要结论：
+
+\begin{itemize}
+    \item \textbf{三维高斯表示有效性：} 使用高斯球显式建模三维场景，能够连续表示场景几何与颜色信息，实现细致的空间表示。
+    \item \textbf{自适应密度控制的作用：} 通过克隆、分裂与剔除操作，高斯密度在关键区域自动增强，而空旷或低贡献区域被剔除，有效缓解欠重建和过重建问题。
+    \item \textbf{新视点渲染能力：} 模型能够在未见过的相机位姿下生成高质量图像，验证了 3D Gaussian Splatting 在三维场景表示与泛化方面的可行性。
+    \item \textbf{Viewer 可视化价值：} 通过官方 viewer 工具，可以直观观察高斯分布及渲染效果，有助于分析训练过程中的密度调整和局部重建情况。
+    \item \textbf{计算与效率：} 高斯数量动态调整策略在保证渲染质量的同时控制了计算资源消耗，使单卡 GPU 环境下的训练与渲染变得可行。
+\end{itemize}
+
+总体而言，本实验不仅验证了 3D Gaussian Splatting 方法在连续三维场景建模与新视点合成中的有效性，也加深了对高斯密度自适应优化、球谐函数视角建模及屏幕空间投影等核心原理的理解。通过实际操作和可视化分析，为进一步研究和应用该方法提供了基础经验和参考。
+
+
+\end{document}
